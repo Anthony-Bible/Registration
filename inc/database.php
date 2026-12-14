@@ -16,6 +16,7 @@ if(session_status() == 1){
 
 
 include_once 'functions.php';
+include_once(dirname(__FILE__) . '/pg_connection.php');
 // echo "test";
 include_once 'mail/contact.php';
 // include_once 'mail/test2.php';
@@ -27,16 +28,9 @@ class database{
     //connect to the database
   function connect() {
       try {
-        $user=getenv('TWITTERDBUSER');
-        $pass = getenv('TWITTERDBPASS');
-        $dbname=getenv('TWITTERDBNAME');
-        $servername=getenv('TWITTERDBHOST');
-    //connect ot database using PDO
-    $this->conn = new PDO('mysql:host='.$servername.';dbname='.$dbname, $user, $pass,
-          [
-                PDO::ATTR_PERSISTENT            => true,
-                PDO::ATTR_ERRMODE               => PDO::ERRMODE_EXCEPTION
-            ]);
+    //connect to the PostgreSQL database using PDO
+    //host, port (default 5432), db name, user and password come from the TWITTERDB* env vars
+    $this->conn = twitterDbConnect();
     //$this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     
     //use prepared statements for user submitted information
@@ -69,6 +63,10 @@ class database{
     $email =$values['email'];
     $dob =$values['date'];
     $phone =$values['phone'];
+    //an empty date field can't be stored in a DATE column, store NULL instead
+    if ($dob === '') {
+      $dob = null;
+    }
     	
        
     //get todays date for created date
@@ -116,7 +114,7 @@ class database{
   function getuserID($username)
   {
     $link=$this->connect();
-    $sql = 'SELECT user_id from users WHERE username = :user LIMIT 1';
+    $sql = 'SELECT user_id from users WHERE lower(username) = lower(:user) LIMIT 1';
    	$stmt = $link->prepare($sql);
     $stmt->bindParam(':user', $username, PDO::PARAM_STR); 
     $stmt->execute();
@@ -132,7 +130,7 @@ class database{
   function getuserIDFromEmail($email)
   {
     $link=$this->connect();
-    $sql = 'SELECT user_id from users WHERE email = :user LIMIT 1';
+    $sql = 'SELECT user_id from users WHERE lower(email) = lower(:user) LIMIT 1';
    	$stmt = $link->prepare($sql);
     $stmt->bindParam(':user', $email, PDO::PARAM_STR); 
     $stmt->execute();
@@ -155,11 +153,13 @@ class database{
 
  	// for now will check username first but will allow email later.
   	
-    	$sql = "SELECT * FROM users where username = :user ";
+    	$sql = "SELECT * FROM users where lower(username) = lower(:user) ";
 		  $stmt = $link->prepare($sql);
       $stmt->bindParam(':user', $username, PDO::PARAM_STR); 
       $stmt->execute();
-			if($stmt->rowCount()<1){
+      //set to fetch associative array
+      $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+			if(count($rows)<1){
   		  	//create xml for ajax to respond with wrong username
 
         
@@ -172,10 +172,7 @@ class database{
    			 	$hashedPassword= $password;
 	    		
 
-           //set to fetch associative array
-         $stmt->setFetchMode(PDO::FETCH_ASSOC);
-    
-        while($row = $stmt->fetch()) {
+        foreach($rows as $row) {
             $hashedPassword = $row['password'];
             $userId = $row['user_id']; 
         }
@@ -242,13 +239,13 @@ class database{
 
   		if($id > 0)
 		{
-			$sql = 'SELECT id, user_id, content, DATE_FORMAT(date_posted, "%Y-%m-%d %H:%i:%s") AS date_posted FROM tweets WHERE id > :id ORDER BY id ASC';
+			$sql = "SELECT id, user_id, content, to_char(date_posted, 'YYYY-MM-DD HH24:MI:SS') AS date_posted FROM tweets WHERE id > :id ORDER BY id ASC";
 			$stmt =$link->prepare($sql);
 			$stmt->bindParam(':id', $id, PDO::PARAM_INT);
 			$stmt->execute(); 
 		}
 		else{
-			$sql = "SELECT id, user_id, content, date_posted FROM  (SELECT id, user_id, content, ' ' DATE_FORMAT(date_posted, '%Y-%m-%d %H:%i:%s') AS date_posted FROM tweets ORDER BY id DESC LIMIT 50) AS Last50 ORDER BY id ASC";
+			$sql = "SELECT id, user_id, content, date_posted FROM  (SELECT id, user_id, content, to_char(date_posted, 'YYYY-MM-DD HH24:MI:SS') AS date_posted FROM tweets ORDER BY id DESC LIMIT 50) AS Last50 ORDER BY id ASC";
       $stmt = $link->query($sql);
       // $stmt->prepare();
 		}
@@ -256,9 +253,9 @@ class database{
 		// $response .= $this->isDatabaseCleared($id);
 		
 
-		if($stmt->rowCount()>0)
+		$result = $stmt->fetchAll();
+		if(count($result)>0)
     {
-      $result = $stmt->fetchAll();
       foreach($result as $row)
         {
           echo "<wallMessage>";
@@ -331,13 +328,13 @@ function createToken($email,$username){
   $token=md5($email.$currentTime);
   $userID=$this->getuserID($username);
 
-  $mysqlTimeStamp=date('Y-m-d H:i:s', $currentTime);
+  $timeStamp=date('Y-m-d H:i:s', $currentTime);
 
   $sql = "INSERT INTO verification (user_id,token,timeCreated,verified) VALUES (:userId, :token, :timeCreated, 0)";
   $sqlData  = array(
         ":userId"=>$userID,
                 ":token"=>$token,
-                ":timeCreated"=>$mysqlTimeStamp
+                ":timeCreated"=>$timeStamp
                  );
         
   $stmt = $link->prepare($sql);
@@ -349,7 +346,7 @@ function createToken($email,$username){
 function verifyUser($token,$email){
   $link = $this->connect();
   $userId= $this-> getuserIDFromEmail($email);
-    $sql = "SELECT token, timeCreated from verification where user_id=:id LIMIT 1";
+    $sql = 'SELECT token, timecreated AS "timeCreated" from verification where user_id=:id LIMIT 1';
     $stmt = $link->prepare($sql);
     $stmt->bindParam(':id', $userId, PDO::PARAM_INT); 
     $stmt->execute();
@@ -379,7 +376,7 @@ function verifyUser($token,$email){
 }
 function insertVerified($userID){
   $link=$this->connect();
-    $sql = "update users set verified=1 where user_id=:id LIMIT 1";   
+    $sql = "update users set verified=1 where user_id=:id";   
     $stmt = $link->prepare($sql);
     $stmt->bindValue(":id", $userID);
     $stmt->execute();
