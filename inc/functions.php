@@ -26,14 +26,14 @@ function checkUsername($username,$db)
 {		
 		$link=$db->connect();
 
-	 	$sql = "SELECT * FROM users where username = :user ";
+	 	$sql = "SELECT * FROM users where lower(username) = lower(:user) ";
 		
 		
 	   	$stmt = $link->prepare($sql);
 	    $stmt->bindParam(':user', $username, PDO::PARAM_STR); 
 	    $stmt->execute();
 	    //set to fetch associative array
-		if($stmt->rowCount()>0){
+		if(count($stmt->fetchAll())>0){
   		  	//create xml for ajax to respond with wrong username
           
             echo "<errors>".
@@ -55,12 +55,12 @@ function checkEmail($email,$db){
  		$link=$db->connect();
 	 	
 		
-		$sql = 'SELECT * from users WHERE email = :email LIMIT 1';
+		$sql = 'SELECT * from users WHERE lower(email) = lower(:email) LIMIT 1';
 	   	$stmt = $link->prepare($sql);
 	    $stmt->bindParam(':email', $email, PDO::PARAM_STR); 
 	    $stmt->execute();
 	    //set to fetch associative array
-		if($stmt->rowCount()>0){
+		if(count($stmt->fetchAll())>0){
   		  	//create xml for ajax to respond with wrong username
 
             echo "<errors>".
@@ -86,7 +86,7 @@ function checkPhone($phone,$db)
 	    $stmt->bindParam(':phone', $phone, PDO::PARAM_STR); 
 	    $stmt->execute();
 	    //set to fetch associative array
-		if($stmt->rowCount()>0){
+		if(count($stmt->fetchAll())>0){
   		  	//create xml for ajax to respond with wrong username
          
          	echo "<errors>".
