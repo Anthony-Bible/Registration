@@ -30,5 +30,9 @@ file in the project root (see `.env.example`):
 
 ```sh
 podman build -t registration .
-podman run --env-file .env -p 8080:80 registration
+podman run -v ./.env:/var/www/html/.env:ro -p 8080:80 registration
 ```
+
+The image uses the production `php.ini`; the app needs `output_buffering`
+enabled (as `php.ini-production` does) because it writes output before
+starting the session.
