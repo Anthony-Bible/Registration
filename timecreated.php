@@ -1,26 +1,18 @@
 <?php
 
-var $conn;
 require(dirname(__FILE__) . "/vendor/autoload.php");
+require_once(dirname(__FILE__) . "/inc/pg_connection.php");
      	$dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/../../');
 	$dotenv->load();   
 
 function connect() {
     try {
-      $user=getenv('TWITTERDBUSER');
-      $pass = getenv('TWITTERDBPASS');
-      $dbname=getenv('TWITTERDBNAME');
-      $servername=getenv('TWITTERDBHOST');
-  //connect ot database using PDO
-  $conn = new PDO('mysql:host='. $servername.';dbname='. $dbname, $user, $pass,
-        [
-              PDO::ATTR_PERSISTENT            => true,
-              PDO::ATTR_ERRMODE               => PDO::ERRMODE_EXCEPTION
-          ]);
+  //connect to the PostgreSQL database using PDO (settings from the TWITTERDB* env vars)
+  $conn = twitterDbConnect();
   //$this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
   
   //use prepared statements for user submitted information
-  return conn;
+  return $conn;
   
   } catch (PDOException $e) {
     echo 'ERROR: '. $e->getMessage();
@@ -31,7 +23,7 @@ function connect() {
 }
 function insertVerified($userID){
     $link=connect();
-      $sql = "update users set verified=1 where user_id=:id LIMIT 1";   
+      $sql = "update users set verified=1 where user_id=:id";   
       $stmt = $link->prepare($sql);
       $stmt->bindValue(":id", $userID);
       $stmt->execute();
@@ -42,7 +34,7 @@ function insertVerified($userID){
 function getuserIDFromEmail($email)
   {
     $link=connect();
-    $sql = 'SELECT user_id from users WHERE email = :user LIMIT 1';
+    $sql = 'SELECT user_id from users WHERE lower(email) = lower(:user) LIMIT 1';
    	$stmt = $link->prepare($sql);
     $stmt->bindParam(':user', $email, PDO::PARAM_STR); 
     $stmt->execute();
@@ -58,7 +50,7 @@ function getuserIDFromEmail($email)
 
 $link = connect();
 $userId= getuserIDFromEmail($email);
-$sql = "SELECT token, timeCreated from verification where user_id= :id";
+$sql = 'SELECT token, timecreated AS "timeCreated" from verification where user_id= :id';
      $stmt = $link->prepare($sql);
     $stmt->bindParam(':id', $userId, PDO::PARAM_INT); 
     $stmt->execute();
